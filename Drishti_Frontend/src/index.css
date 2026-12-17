@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #090d16;
+    --bg-sidebar: #0c121e;
+    --bg-card: #111827;
+    --bg-inset: #0d1320;
+    --bg-surface: #1e293b;
+    --hover-surface: #1e293b;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-default: #1e293b;
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --accent-cyan: #38bdf8;
+    --risk-low: #10b981;
+    --risk-moderate: #f59e0b;
+    --risk-critical: #ef4444;
+    color-scheme: dark;
+  }
+
+  :root[data-theme='light'] {
+    --bg-canvas: #f1f5f9;
+    --bg-sidebar: #ffffff;
+    --bg-card: #ffffff;
+    --bg-inset: #f8fafc;
+    --bg-surface: #e2e8f0;
+    --hover-surface: #e2e8f0;
+    --border-subtle: rgba(15, 23, 42, 0.08);
+    --border-default: #e2e8f0;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+      'Segoe UI', Roboto, sans-serif;
+  }
+
+  /* Larger text preference: scales all rem-based Tailwind type sizes */
+  :root[data-text-size='large'] {
+    font-size: 112.5%;
+  }
+
+  :root[data-text-size='xlarge'] {
+    font-size: 125%;
+  }
+
+  /* High-contrast mode: boosts overall contrast/saturation app-wide */
+  html.high-contrast {
+    filter: contrast(1.15) saturate(1.2);
+  }
+
+  html.high-contrast :focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
+  }
+
+  /* Reduced motion preference: neutralizes animations/transitions app-wide */
+  html.reduce-motion,
+  html.reduce-motion *,
+  html.reduce-motion *::before,
+  html.reduce-motion *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom subtle dark scrollbar for telemetry panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--bg-surface);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

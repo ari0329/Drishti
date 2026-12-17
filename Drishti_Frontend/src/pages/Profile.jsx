@@ -1,0 +1,39 @@
+import { useState } from 'react'
+import { CheckCircle2, MapPin, Phone, Route, UserCheck } from 'lucide-react'
+import { saveUserProfile } from '../api/drishti'
+import { useApp } from '../context/useApp'
+
+export default function Profile() {
+  const { apiBaseUrl, hasConfiguredApi, setUserProfile, userProfile } = useApp()
+  const [form, setForm] = useState(userProfile)
+  const [status, setStatus] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }))
+  const updatePoint = (point, field) => (event) => setForm((current) => ({ ...current, [point]: { ...current[point], [field]: event.target.value } }))
+
+  const saveProfile = async (event) => {
+    event.preventDefault()
+    if (!hasConfiguredApi) { setStatus({ type: 'error', text: 'The live backend is not configured. Set VITE_API_BASE_URL and reload.' }); return }
+    const origin = { ...form.origin, lat: Number(form.origin.lat), lon: Number(form.origin.lon) }
+    const destination = { ...form.destination, lat: Number(form.destination.lat), lon: Number(form.destination.lon) }
+    if (![origin.lat, origin.lon, destination.lat, destination.lon].every(Number.isFinite)) { setStatus({ type: 'error', text: 'Please enter valid coordinates for your starting point and destination.' }); return }
+    setSaving(true); setStatus(null)
+    const profile = { ...form, origin, destination, route_waypoints: [origin, ...form.route_waypoints.slice(1, -1), destination] }
+    try {
+      await saveUserProfile({ user_id: profile.user_id, commute_mode: profile.commute_mode, emergency_contact: profile.emergency_contact, route_waypoints: profile.route_waypoints }, { baseUrl: apiBaseUrl })
+      setUserProfile(profile)
+      setStatus({ type: 'success', text: 'Your commute profile has been saved.' })
+    } catch (error) { setStatus({ type: 'error', text: error.message || 'We could not save your profile. Please try again.' }) } finally { setSaving(false) }
+  }
+
+  return <div className="mx-auto max-w-5xl space-y-6">
+    <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5 sm:p-6"><div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-400"><UserCheck className="h-5 w-5" /></div><div><h2 className="text-lg font-semibold text-slate-100">Your Commute Profile</h2><p className="mt-1 text-sm text-slate-400">Save your usual journey and an emergency contact so safety guidance is tailored to you.</p></div></div></section>
+    <form onSubmit={saveProfile} className="space-y-6">
+      <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5"><div className="flex items-center gap-2"><UserCheck className="h-4 w-4 text-sky-400" /><h3 className="text-sm font-semibold text-slate-100">About you</h3></div><div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-xs font-medium text-slate-300">Your name<input value={form.name} onChange={update('name')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs font-medium text-slate-300">Profile ID<input value={form.user_id} onChange={update('user_id')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 font-mono text-sm text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs font-medium text-slate-300">How do you usually travel?<select value={form.commute_mode} onChange={update('commute_mode')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400"><option value="two_wheeler">Two-Wheeler</option><option value="four_wheeler">Four-Wheeler</option><option value="heavy_vehicle">Heavy / Transit Vehicle</option></select></label><label className="text-xs font-medium text-slate-300">Emergency contact number<div className="relative mt-1.5"><Phone className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" /><input type="tel" value={form.emergency_contact} onChange={update('emergency_contact')} placeholder="+91 98765 43210" className="block w-full rounded-md border border-slate-700 bg-[#0D1320] py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none focus:border-sky-400" /></div></label></div></section>
+      <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5"><div className="flex items-center gap-2"><Route className="h-4 w-4 text-sky-400" /><h3 className="text-sm font-semibold text-slate-100">Usual journey</h3></div><label className="mt-4 block text-xs font-medium text-slate-300">Route name<input value={form.corridor_name} onChange={update('corridor_name')} placeholder="Home to work" className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><div className="mt-4 grid gap-4 md:grid-cols-2">{[['origin', 'Starting point'], ['destination', 'Destination']].map(([key, title]) => <div key={key} className="rounded-lg border border-slate-800 bg-[#0D1320] p-4"><div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-sky-400" /><h4 className="text-sm font-medium text-slate-200">{title}</h4></div><label className="mt-3 block text-xs text-slate-400">Place name<input value={form[key].label || ''} onChange={updatePoint(key, 'label')} className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><div className="mt-3 grid grid-cols-2 gap-2.5"><label className="text-xs text-slate-400">Latitude<input value={form[key].lat} onChange={updatePoint(key, 'lat')} inputMode="decimal" className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs text-slate-400">Longitude<input value={form[key].lon} onChange={updatePoint(key, 'lon')} inputMode="decimal" className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-400" /></label></div></div>)}</div></section>
+      {status && <div role="status" className={`flex items-center gap-2 rounded-lg border px-3.5 py-3 text-sm ${status.type === 'success' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}><CheckCircle2 className="h-4 w-4" />{status.text}</div>}
+      <div className="flex justify-end"><button type="submit" disabled={saving} className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-60">{saving ? 'Saving profile…' : hasConfiguredApi ? 'Save Commute Profile' : 'Set Up Live Data'}</button></div>
+    </form>
+  </div>
+}
