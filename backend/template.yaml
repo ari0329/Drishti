@@ -1,0 +1,242 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Drishti — serverless fog visibility & commuter safety backend
+
+Parameters:
+  OpenWeatherApiKey:
+    Type: String
+    NoEcho: true
+    Description: OpenWeatherMap API key (2.5 weather + forecast)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        DRISHTI_USERS_TABLE: !Ref DrishtiUsersTable
+        ALERTS_TOPIC_ARN: !Ref DrishtiAlertsTopic
+        OPENWEATHER_API_KEY: !Ref OpenWeatherApiKey
+        TRIP_TTL_HOURS: "12"
+
+Resources:
+  DrishtiHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Amz-Date
+          - X-Api-Key
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+
+  DrishtiUsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: DrishtiUsers
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  DrishtiAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: drishti-alerts
+
+  AnalyzeRouteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: analyze_route.app.lambda_handler
+      Description: POST /analyze-route
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DrishtiUsersTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /analyze-route
+            Method: POST
+        OptionsApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /analyze-route
+            Method: OPTIONS
+    Metadata:
+      BuildMethod: python3.12
+
+  DepartureWindowFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: departure_window.app.lambda_handler
+      Description: GET /departure-window
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /departure-window
+            Method: GET
+        OptionsApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /departure-window
+            Method: OPTIONS
+    Metadata:
+      BuildMethod: python3.12
+
+  TripLifecycleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: trip_lifecycle.app.lambda_handler
+      Description: POST /trip/lifecycle
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DrishtiUsersTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /trip/lifecycle
+            Method: POST
+        OptionsApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /trip/lifecycle
+            Method: OPTIONS
+    Metadata:
+      BuildMethod: python3.12
+
+  TripSosFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: trip_sos.app.lambda_handler
+      Description: POST /trip/sos
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DrishtiUsersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt DrishtiAlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: "*"
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /trip/sos
+            Method: POST
+        OptionsApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /trip/sos
+            Method: OPTIONS
+        DispatchAlias:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /alerts/dispatch
+            Method: POST
+    Metadata:
+      BuildMethod: python3.12
+
+  UsersProfileFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: users.app.lambda_handler
+      Description: POST /users/profile
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DrishtiUsersTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /users/profile
+            Method: POST
+        OptionsApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /users/profile
+            Method: OPTIONS
+    Metadata:
+      BuildMethod: python3.12
+
+  AlertsCronFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: alerts_cron.app.lambda_handler
+      Description: Pre-dawn proactive fog checks (EventBridge + manual HTTP)
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DrishtiUsersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt DrishtiAlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: "*"
+            - Effect: Allow
+              Action:
+                - dynamodb:Scan
+              Resource: !GetAtt DrishtiUsersTable.Arn
+      Events:
+        PredawnSchedule:
+          Type: Schedule
+          Properties:
+            # 04:30, 05:30, 06:30, 07:30 IST ≈ 23:00–02:00 UTC (previous calendar day to UTC morning)
+            Schedule: cron(0 23,0,1,2 * * ? *)
+            Description: Pre-dawn fog advisory window (IST morning)
+            Enabled: true
+        ManualHttp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /alerts/cron
+            Method: POST
+    Metadata:
+      BuildMethod: python3.12
+
+Outputs:
+  HttpApiUrl:
+    Description: Base URL for Drishti HTTP API (prod stage)
+    Value: !Sub "https://${DrishtiHttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  DrishtiUsersTableName:
+    Value: !Ref DrishtiUsersTable
+  AlertsTopicArn:
+    Value: !Ref DrishtiAlertsTopic

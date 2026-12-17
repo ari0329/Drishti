@@ -1,0 +1,2 @@
+# Shared dependencies (packaged with each Lambda via SAM build)
+requests>=2.31.0,<3
