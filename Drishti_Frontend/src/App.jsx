@@ -9,6 +9,14 @@ import Profile from './pages/Profile'
 import RouteAnalysis from './pages/RouteAnalysis'
 import Settings from './pages/Settings'
 import TripMonitoring from './pages/TripMonitoring'
+import Welcome from './pages/Welcome'
+import { useApp } from './context/useApp'
+
+// Pages need the commuter's own journey; without one, start at the Welcome page.
+function RequireJourney({ children }) {
+  const { userProfile } = useApp()
+  return userProfile ? children : <Navigate to="/welcome" replace />
+}
 
 export default function App() {
   return (
@@ -16,7 +24,14 @@ export default function App() {
       <AppProvider>
         <BrowserRouter>
           <Routes>
-            <Route element={<AppLayout />}>
+            <Route path="/welcome" element={<Welcome />} />
+            <Route
+              element={
+                <RequireJourney>
+                  <AppLayout />
+                </RequireJourney>
+              }
+            >
               <Route path="/" element={<Dashboard />} />
               <Route path="/route-analyzer" element={<RouteAnalysis />} />
               <Route path="/departure-planner" element={<DeparturePlanner />} />

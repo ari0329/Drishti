@@ -1,9 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getAuthUser, isAuthConfigured, onAuthChange, signOut } from '../api/auth'
 import { normalizeApiError, resolveApiBaseUrl } from '../api/client'
-import { analyzeRoute, getDepartureWindow } from '../api/drishti'
-import { DEFAULT_USER_PROFILE } from '../data/mockData'
+import { analyzeRoute, getDepartureWindow, getUserProfile } from '../api/drishti'
+import { createJourneyProfile, loadStoredProfile, profileFromServer, storeProfile } from '../utils/profile'
 import { classifyRiskLevel } from '../utils/risk'
 import { AppContext } from './useApp'
+
+// Request inputs for the dashboard analysis. With only a start and end point the
+// waypoints are left out so the backend interpolates the corridor as before.
+function buildRouteRequest(profile) {
+  const waypoints = profile.route_waypoints || []
+  return {
+    corridor: profile.corridor_name,
+    origin: { lat: profile.origin.lat, lon: profile.origin.lon },
+    destination: { lat: profile.destination.lat, lon: profile.destination.lon },
+    commute_mode: profile.commute_mode,
+    waypoints: waypoints.length > 2 ? waypoints.map(({ lat, lon }) => ({ lat, lon })) : undefined,
+  }
+}
+
+function fetchRouteData(request, baseUrl) {
+  const { origin, destination, commute_mode, waypoints } = request
+  return Promise.allSettled([
+    analyzeRoute({ origin, destination, commute_mode, waypoints }, { baseUrl }),
+    getDepartureWindow(
+      { lat: request.origin.lat, lon: request.origin.lon, min_visibility_m: 500 },
+      { baseUrl }
+    ),
+  ])
+}
 
 function mapRouteResponseToOverview(routeRes) {
   if (!routeRes || typeof routeRes !== 'object') return null
@@ -61,7 +86,9 @@ export function AppProvider({ children }) {
     resolveApiBaseUrl() ? null : normalizeApiError({ isConfigMissing: true })
   )
 
-  const [userProfile, setUserProfile] = useState(DEFAULT_USER_PROFILE)
+  // The commuter's own journey: null until they complete the Welcome page.
+  const [userProfile, setUserProfile] = useState(() => loadStoredProfile())
+  const [authUser, setAuthUser] = useState(() => getAuthUser())
   const [activeTrip, setActiveTrip] = useState(null)
 
   const [weatherTelemetry, setWeatherTelemetry] = useState(null)
@@ -72,7 +99,7 @@ export function AppProvider({ children }) {
   const [lastUpdated, setLastUpdated] = useState(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  const applyBackendResults = useCallback((routeResult, departureResult) => {
+  const applyBackendResults = useCallback((routeResult, departureResult, corridorName) => {
     const routeOk = routeResult.status === 'fulfilled'
     const depOk = departureResult.status === 'fulfilled'
 
@@ -92,7 +119,7 @@ export function AppProvider({ children }) {
       const criticalSegment = getMostHazardousSegment(r)
       setRiskOverview(mapRouteResponseToOverview(r))
       setWeatherTelemetry({
-        corridor: userProfile.corridor_name,
+        corridor: corridorName,
         dew_point_spread_c:
           criticalSegment?.dew_point_spread_c ?? null,
         fog_trend: r.fog_trend || 'unknown',
@@ -146,41 +173,21 @@ export function AppProvider({ children }) {
     setLastUpdated(new Date())
     setIsRefreshing(false)
     return { ok: true }
-  }, [userProfile.corridor_name])
+  }, [])
 
   const syncWithBackend = useCallback(
     async () => {
       const effectiveUrl = apiBaseUrl.trim()
+      if (!userProfile) return { ok: false }
 
       setIsRefreshing(true)
       setConnectionStatus('connecting')
       setApiError(null)
 
       try {
-        const [routeResult, departureResult] = await Promise.allSettled([
-          analyzeRoute(
-            {
-              origin: { lat: userProfile.origin.lat, lon: userProfile.origin.lon },
-              destination: {
-                lat: userProfile.destination.lat,
-                lon: userProfile.destination.lon,
-              },
-              commute_mode: userProfile.commute_mode,
-              waypoints: userProfile.route_waypoints.map(({ lat, lon }) => ({ lat, lon })),
-            },
-            { baseUrl: effectiveUrl }
-          ),
-          getDepartureWindow(
-            {
-              lat: userProfile.origin.lat,
-              lon: userProfile.origin.lon,
-              min_visibility_m: 500,
-            },
-            { baseUrl: effectiveUrl }
-          ),
-        ])
-
-        return applyBackendResults(routeResult, departureResult)
+        const request = buildRouteRequest(userProfile)
+        const [routeResult, departureResult] = await fetchRouteData(request, effectiveUrl)
+        return applyBackendResults(routeResult, departureResult, request.corridor)
       } catch (err) {
         setConnectionStatus('error')
         setApiError(err)
@@ -191,48 +198,79 @@ export function AppProvider({ children }) {
     [apiBaseUrl, applyBackendResults, userProfile]
   )
 
+  // Keep the journey in this browser so returning visitors skip the Welcome page.
   useEffect(() => {
-    const initialUrl = resolveApiBaseUrl()
-    if (!initialUrl) return undefined
+    storeProfile(userProfile)
+  }, [userProfile])
 
+  useEffect(() => onAuthChange(setAuthUser), [])
+
+  // Analyse the commuter's own route whenever its inputs change (first load,
+  // a new journey from the Welcome page, or an edited route in the profile).
+  const routeRequestKey = useMemo(
+    () => (userProfile ? JSON.stringify(buildRouteRequest(userProfile)) : null),
+    [userProfile]
+  )
+
+  useEffect(() => {
+    if (!routeRequestKey || !apiBaseUrl) return undefined
+    const request = JSON.parse(routeRequestKey)
     let cancelled = false
-    Promise.allSettled([
-      analyzeRoute(
-        {
-          origin: {
-            lat: DEFAULT_USER_PROFILE.origin.lat,
-            lon: DEFAULT_USER_PROFILE.origin.lon,
-          },
-          destination: {
-            lat: DEFAULT_USER_PROFILE.destination.lat,
-            lon: DEFAULT_USER_PROFILE.destination.lon,
-          },
-          commute_mode: DEFAULT_USER_PROFILE.commute_mode,
-          waypoints: DEFAULT_USER_PROFILE.route_waypoints.map(({ lat, lon }) => ({
-            lat,
-            lon,
-          })),
-        },
-        { baseUrl: initialUrl }
-      ),
-      getDepartureWindow(
-        {
-          lat: DEFAULT_USER_PROFILE.origin.lat,
-          lon: DEFAULT_USER_PROFILE.origin.lon,
-          min_visibility_m: 500,
-        },
-        { baseUrl: initialUrl }
-      ),
-    ]).then(([routeResult, departureResult]) => {
+    fetchRouteData(request, apiBaseUrl).then(([routeResult, departureResult]) => {
       if (!cancelled) {
-        applyBackendResults(routeResult, departureResult)
+        applyBackendResults(routeResult, departureResult, request.corridor)
       }
     })
-
     return () => {
       cancelled = true
     }
-  }, [applyBackendResults])
+  }, [apiBaseUrl, applyBackendResults, routeRequestKey])
+
+  const resetRouteData = useCallback(() => {
+    setWeatherTelemetry(null)
+    setRiskOverview(null)
+    setVisibilityForecast(null)
+    setDataSource('unavailable')
+    setActiveTrip(null)
+    if (apiBaseUrl) {
+      setConnectionStatus('connecting')
+      setApiError(null)
+    }
+  }, [apiBaseUrl])
+
+  /** Start (or change) the journey from the Welcome page. */
+  const startJourney = useCallback(
+    ({ name, origin, destination }) => {
+      resetRouteData()
+      setUserProfile((current) => createJourneyProfile({ name, origin, destination }, current))
+    },
+    [resetRouteData]
+  )
+
+  /**
+   * After sign-in: load the saved profile, if there is one, into the app.
+   * Returns { found: boolean }.
+   */
+  const loadSavedProfile = useCallback(async () => {
+    try {
+      const response = await getUserProfile({ baseUrl: apiBaseUrl })
+      const saved = profileFromServer(response?.user, null)
+      if (!saved) return { found: false }
+      resetRouteData()
+      setUserProfile(saved)
+      return { found: true }
+    } catch (error) {
+      if (error?.status === 404) return { found: false }
+      throw error
+    }
+  }, [apiBaseUrl, resetRouteData])
+
+  /** Sign out and forget the journey kept in this browser. */
+  const signOutUser = useCallback(async () => {
+    await signOut()
+    resetRouteData()
+    setUserProfile(null)
+  }, [resetRouteData])
 
   const value = useMemo(
     () => ({
@@ -244,6 +282,11 @@ export function AppProvider({ children }) {
       refreshDashboard: () => syncWithBackend(),
       userProfile,
       setUserProfile,
+      startJourney,
+      authUser,
+      isAuthConfigured: isAuthConfigured(),
+      loadSavedProfile,
+      signOutUser,
       activeTrip,
       setActiveTrip,
       weatherTelemetry,
@@ -258,8 +301,12 @@ export function AppProvider({ children }) {
       alerts,
       apiBaseUrl,
       apiError,
+      authUser,
       connectionStatus,
       dataSource,
+      loadSavedProfile,
+      signOutUser,
+      startJourney,
       isRefreshing,
       lastUpdated,
       riskOverview,

@@ -33,24 +33,47 @@ Returns `route_risk_score` (0–100), per-segment `risk` / `color` (GREEN, AMBER
 
 IST forecast window (default 05:00–11:00) with `optimal_departure_window`.
 
-### `POST /users/profile`
+### Sign-in (Amazon Cognito, email one-time code)
 
-Register commuter profile:
+Users sign in without a password: they enter their email and type the code they receive.
+The frontend talks to Cognito directly (`src/api/auth.js`) and sends the ID token as
+`Authorization: Bearer <token>`. API Gateway verifies it with the `CognitoAuthorizer`.
+
+The **profile ID is the user's Cognito `sub`**, read from the verified token on the server.
+It is never accepted from the request body and never shown in the UI.
+
+| Route | Access |
+|-------|--------|
+| `POST /analyze-route`, `GET /departure-window`, `POST /alerts/cron` | Public (guests can use the dashboard) |
+| `GET/POST /users/profile`, `POST /trip/lifecycle`, `POST /trip/sos`, `POST /alerts/dispatch` | Signed-in users only |
+
+### `GET /users/profile` (signed in)
+
+Returns `{ "user": { ... } }`, or `404` when the user has not saved a profile yet.
+
+### `POST /users/profile` (signed in)
+
+Creates or updates the caller's profile. Only the fields sent are changed, so an active trip is never erased.
 
 ```json
 {
-  "user_id": "user-123",
-  "commute_mode": "four_wheeler",
+  "name": "Swastika",
+  "mobile": "+919876543210",
   "emergency_contact": "+919876543210",
-  "route_waypoints": [{ "lat": 28.56, "lon": 77.21 }]
+  "commute_mode": "four_wheeler",
+  "corridor_name": "AIIMS → India Gate",
+  "origin": { "lat": 28.5672, "lon": 77.21, "label": "AIIMS" },
+  "destination": { "lat": 28.6129, "lon": 77.2295, "label": "India Gate" },
+  "route_waypoints": [{ "lat": 28.5672, "lon": 77.21 }, { "lat": 28.6129, "lon": 77.2295 }]
 }
 ```
+
+The caller's verified email is stored alongside.
 
 ### `POST /trip/lifecycle`
 
 ```json
 {
-  "user_id": "user-123",
   "status": "IN_TRANSIT",
   "lat": 28.58,
   "lon": 77.22,
@@ -58,13 +81,12 @@ Register commuter profile:
 }
 ```
 
-States: `SCHEDULED` → `IN_TRANSIT` → `COMPLETED` | `ESCALATED`.
+States: `SCHEDULED` → `IN_TRANSIT` → `COMPLETED` | `ESCALATED`. Signed in; the user comes from the token. Trip expiry is stored on the trip (`active_trip.expires_at`), never as an item-level TTL, so the profile is not deleted.
 
 ### `POST /trip/sos`
 
 ```json
 {
-  "user_id": "user-123",
   "lat": 28.58,
   "lon": 77.22,
   "visibility_m": 120,
@@ -88,7 +110,25 @@ sam build
 sam deploy --guided
 ```
 
-On deploy, set parameter `OpenWeatherApiKey`. Default stack name suggestion: `drishti-backend`.
+On deploy, set these parameters. Default stack name suggestion: `drishti-backend`.
+
+| Parameter | Value |
+|-----------|-------|
+| `OpenWeatherApiKey` | OpenWeatherMap API key |
+| `SesFromEmail` | Sender for sign-in codes, e.g. `Drishti <no-reply@yourdomain.com>` |
+| `SesIdentityArn` | ARN of that address's (or domain's) **verified** SES identity in the same region, e.g. `arn:aws:ses:ap-south-1:123456789012:identity/yourdomain.com` |
+
+Email codes need Amazon SES: verify the sender identity first. While the SES account is in the
+sandbox, codes are delivered only to verified recipient addresses; request production access before launch.
+The user pool uses the Cognito **Essentials** tier, which passwordless sign-in requires.
+
+After deploy, copy these stack outputs into `Drishti_Frontend/.env`:
+
+```
+VITE_API_BASE_URL=<HttpApiUrl>
+VITE_COGNITO_REGION=<stack region>
+VITE_COGNITO_CLIENT_ID=<UserPoolClientId>
+```
 
 ## SNS SMS sandbox
 

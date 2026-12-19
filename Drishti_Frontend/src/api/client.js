@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { getValidIdToken } from './auth'
 
 const STORAGE_KEY = 'drishti_api_base_url'
 const DEFAULT_TIMEOUT = Number(import.meta.env.VITE_API_TIMEOUT_MS) || 12000
@@ -98,6 +99,13 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
+})
+
+// Signed-in users send their Cognito ID token; public routes simply ignore it.
+apiClient.interceptors.request.use(async (config) => {
+  const token = await getValidIdToken()
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
 })
 
 function ensureConfiguredBaseUrl(overrideBaseUrl) {

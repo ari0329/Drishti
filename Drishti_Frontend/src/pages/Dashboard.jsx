@@ -34,6 +34,13 @@ function LiveDataPending({ connecting, title }) {
   )
 }
 
+function greetingForIst(date = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }).format(date)) % 24
+  if (hour >= 5 && hour < 12) return 'Good Morning'
+  if (hour >= 12 && hour < 17) return 'Good Afternoon'
+  return 'Good Evening'
+}
+
 export default function Dashboard() {
   const {
     userProfile,
@@ -70,7 +77,7 @@ export default function Dashboard() {
             </div>
 
             <h2 className="mt-2.5 text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
-              Good Morning, {userProfile.name}
+              {greetingForIst()}, {userProfile.name}
             </h2>
             <p className="mt-1 text-sm text-slate-400">
               Your morning commute, monitored intelligently.

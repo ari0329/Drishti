@@ -1,6 +1,7 @@
 """HTTP response helpers for API Gateway Lambda proxy integration."""
 
 import json
+from decimal import Decimal
 from typing import Any
 
 CORS_HEADERS = {
@@ -10,11 +11,18 @@ CORS_HEADERS = {
 }
 
 
+def _json_default(value: Any) -> Any:
+    # DynamoDB returns numbers as Decimal; send them back as JSON numbers.
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return str(value)
+
+
 def json_response(status_code: int, body: dict[str, Any]) -> dict:
     return {
         "statusCode": status_code,
         "headers": {**CORS_HEADERS, "Content-Type": "application/json"},
-        "body": json.dumps(body, default=str),
+        "body": json.dumps(body, default=_json_default),
     }
 
 

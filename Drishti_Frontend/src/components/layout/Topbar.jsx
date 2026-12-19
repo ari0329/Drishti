@@ -50,7 +50,7 @@ export default function Topbar({ pageMeta, onOpenMobileMenu }) {
     )
   }
 
-  const initials = (userProfile.name || userProfile.user_id || 'DR')
+  const initials = (userProfile.name || 'DR')
     .split(/\s+/)
     .map((part) => part[0])
     .join('')
@@ -105,7 +105,7 @@ export default function Topbar({ pageMeta, onOpenMobileMenu }) {
             </div>
             <div className="hidden text-left xl:block">
               <div className="max-w-[130px] truncate text-xs font-medium text-[var(--text-primary)]">
-                {userProfile.user_id}
+                {userProfile.name || 'Commuter'}
               </div>
               <div className="text-[10px] text-[var(--text-secondary)]">
                 {formatCommuteMode(userProfile.commute_mode)}

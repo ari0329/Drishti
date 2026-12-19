@@ -93,3 +93,83 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* Route Analyzer navigation map labels (Leaflet divIcons) */
+.drishti-map-label-anchor {
+  background: none;
+  border: 0;
+}
+
+.drishti-distance-label,
+.drishti-road-label,
+.drishti-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.drishti-distance-label,
+.drishti-road-label {
+  pointer-events: none;
+}
+
+.drishti-distance-label {
+  transform: translate(-50%, -50%);
+  padding: 1px 5px;
+  border-radius: 9999px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(11, 18, 32, 0.88);
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.drishti-road-label {
+  transform: translate(-50%, -150%);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.drishti-pin {
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 3px solid #0b1220;
+  color: #0b1220;
+  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px rgba(248, 250, 252, 0.9), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.drishti-pin--start {
+  background: #10b981;
+}
+
+.drishti-pin--end {
+  background: #38bdf8;
+}
+
+@media (max-width: 640px) {
+  .drishti-road-label {
+    max-width: 140px;
+    font-size: 10px;
+  }
+}

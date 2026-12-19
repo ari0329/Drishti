@@ -7,6 +7,16 @@ Parameters:
     Type: String
     NoEcho: true
     Description: OpenWeatherMap API key (2.5 weather + forecast)
+  SesFromEmail:
+    Type: String
+    Description: >-
+      Sender address for sign-in codes, e.g. "Drishti <no-reply@yourdomain.com>".
+      The address (or its domain) must be verified in Amazon SES in this region.
+  SesIdentityArn:
+    Type: String
+    Description: >-
+      ARN of the verified SES identity used to send sign-in codes,
+      e.g. arn:aws:ses:ap-south-1:123456789012:identity/yourdomain.com
 
 Globals:
   Function:
@@ -39,6 +49,68 @@ Resources:
           - GET
           - POST
           - OPTIONS
+      # Routes opt in with `Auth: Authorizer: CognitoAuthorizer`; all others stay public.
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${DrishtiUserPool}"
+              audience:
+                - !Ref DrishtiUserPoolClient
+
+  # Passwordless sign-in: users receive a one-time code by email.
+  DrishtiUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: drishti-users
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      Policies:
+        SignInPolicy:
+          AllowedFirstAuthFactors:
+            - PASSWORD
+            - EMAIL_OTP
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      EmailConfiguration:
+        EmailSendingAccount: DEVELOPER
+        From: !Ref SesFromEmail
+        SourceArn: !Ref SesIdentityArn
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Your Drishti verification code
+        EmailMessage: "Welcome to Drishti. Your verification code is {####}. It expires shortly; if you did not request it, you can ignore this email."
+
+  DrishtiUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref DrishtiUserPool
+      ClientName: drishti-web
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AuthSessionValidity: 5
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: days
 
   DrishtiUsersTable:
     Type: AWS::DynamoDB::Table
@@ -123,6 +195,8 @@ Resources:
             ApiId: !Ref DrishtiHttpApi
             Path: /trip/lifecycle
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
         OptionsApi:
           Type: HttpApi
           Properties:
@@ -155,6 +229,8 @@ Resources:
             ApiId: !Ref DrishtiHttpApi
             Path: /trip/sos
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
         OptionsApi:
           Type: HttpApi
           Properties:
@@ -167,6 +243,8 @@ Resources:
             ApiId: !Ref DrishtiHttpApi
             Path: /alerts/dispatch
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
     Metadata:
       BuildMethod: python3.12
 
@@ -175,7 +253,7 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: users.app.lambda_handler
-      Description: POST /users/profile
+      Description: GET/POST /users/profile (signed-in users only)
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DrishtiUsersTable
@@ -186,6 +264,16 @@ Resources:
             ApiId: !Ref DrishtiHttpApi
             Path: /users/profile
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        GetApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DrishtiHttpApi
+            Path: /users/profile
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
         OptionsApi:
           Type: HttpApi
           Properties:
@@ -240,3 +328,9 @@ Outputs:
     Value: !Ref DrishtiUsersTable
   AlertsTopicArn:
     Value: !Ref DrishtiAlertsTopic
+  UserPoolId:
+    Description: Cognito user pool for email-code sign-in
+    Value: !Ref DrishtiUserPool
+  UserPoolClientId:
+    Description: Set as VITE_COGNITO_CLIENT_ID in the frontend .env
+    Value: !Ref DrishtiUserPoolClient

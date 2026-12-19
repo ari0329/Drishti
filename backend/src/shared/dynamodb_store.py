@@ -26,6 +26,46 @@ def put_user(item: dict[str, Any]) -> None:
     table().put_item(Item=item)
 
 
+def upsert_profile(
+    user_id: str,
+    fields: dict[str, Any],
+    *,
+    defaults: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create or update a profile, touching only the given attributes.
+
+    Unlike put_user this never erases attributes it was not given (such as an
+    active trip). `defaults` are written only when the attribute is missing.
+    """
+    now = int(time.time())
+    names: dict[str, str] = {}
+    values: dict[str, Any] = {":now": now}
+    clauses = ["updated_at = :now", "created_at = if_not_exists(created_at, :now)"]
+
+    for index, (key, value) in enumerate(fields.items()):
+        names[f"#f{index}"] = key
+        values[f":f{index}"] = value
+        clauses.append(f"#f{index} = :f{index}")
+
+    # A default must not also be set explicitly: DynamoDB rejects an update
+    # that names the same attribute twice.
+    pending_defaults = {k: v for k, v in (defaults or {}).items() if k not in fields}
+    for index, (key, value) in enumerate(pending_defaults.items()):
+        names[f"#d{index}"] = key
+        values[f":d{index}"] = value
+        clauses.append(f"#d{index} = if_not_exists(#d{index}, :d{index})")
+
+    kwargs: dict[str, Any] = {
+        "Key": {"user_id": user_id},
+        "UpdateExpression": "SET " + ", ".join(clauses),
+        "ExpressionAttributeValues": values,
+        "ReturnValues": "ALL_NEW",
+    }
+    if names:
+        kwargs["ExpressionAttributeNames"] = names
+    return table().update_item(**kwargs).get("Attributes", {})
+
+
 def update_trip_state(
     user_id: str,
     *,
@@ -42,18 +82,20 @@ def update_trip_state(
     if extra:
         trip_patch.update(extra)
 
+    # The trip expiry lives on the trip itself. A table-level `ttl` would make
+    # DynamoDB delete the whole item, i.e. the user's saved profile, so any
+    # left over from earlier versions is removed here.
     ttl_hours = int(os.environ.get("TRIP_TTL_HOURS", "12"))
-    ttl = now + ttl_hours * 3600
+    trip_patch["expires_at"] = now + ttl_hours * 3600
 
     expr = """
         SET active_trip = :trip,
-            active_trip_status = :status,
-            #ttl = :ttl
+            active_trip_status = :status
+        REMOVE #ttl
     """
     values = {
         ":trip": trip_patch,
         ":status": status,
-        ":ttl": ttl,
     }
     table().update_item(
         Key={"user_id": user_id},

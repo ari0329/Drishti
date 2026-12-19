@@ -24,8 +24,17 @@ export function getDepartureWindow(
 }
 
 /**
- * POST /users/profile
- * Registers or updates commuter profile in DrishtiUsers DynamoDB table.
+ * GET /users/profile (signed-in users only)
+ * Returns { user } for the signed-in commuter, or a 404 error when nothing is saved yet.
+ */
+export function getUserProfile(options) {
+  return apiGet('/users/profile', options)
+}
+
+/**
+ * POST /users/profile (signed-in users only)
+ * Creates or updates the signed-in commuter's profile. The profile ID comes from
+ * the sign-in token on the server, so it is never sent or shown here.
  */
 export function saveUserProfile(payload, options) {
   return apiPost('/users/profile', payload, options)

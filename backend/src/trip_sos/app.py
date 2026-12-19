@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any
 
 from shared import dynamodb_store, sns_alerts
+from shared.auth import caller_user_id
 from shared.responses import error_response, json_response
 
 
 def _parse_body(event: dict) -> dict:
     raw = event.get("body") or "{}"
     if isinstance(raw, str):
-        return json.loads(raw) if raw else {}
+        return json.loads(raw, parse_float=Decimal) if raw else {}
     return raw
 
 
@@ -26,9 +28,10 @@ def lambda_handler(event: dict, context: Any) -> dict:
     except json.JSONDecodeError:
         return error_response(400, "Invalid JSON body")
 
-    user_id = body.get("user_id")
+    # Identity comes from the verified Cognito token, never the request body.
+    user_id = caller_user_id(event)
     if not user_id:
-        return error_response(400, "user_id is required")
+        return error_response(401, "Sign in to send an SOS alert")
 
     user = dynamodb_store.get_user(user_id)
     if not user:
@@ -78,7 +81,7 @@ def lambda_handler(event: dict, context: Any) -> dict:
     if isinstance(phone, str) and phone.startswith("+"):
         try:
             sms = (
-                f"DRISHTI SOS: Commuter {user_id} needs help. "
+                f"DRISHTI SOS: {user.get('name') or 'A Drishti commuter'} needs help. "
                 f"Location: {lat},{lon}. Visibility: {visibility_m}m."
             )
             message_ids.append(sns_alerts.send_sms_direct(phone, sms))

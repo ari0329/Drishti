@@ -1,16 +1,30 @@
 import { useState } from 'react'
-import { CheckCircle2, MapPin, Phone, Route, UserCheck } from 'lucide-react'
+import { CheckCircle2, Mail, MapPin, Phone, Route, Smartphone, UserCheck } from 'lucide-react'
 import { saveUserProfile } from '../api/drishti'
+import EmailOtpForm from '../components/auth/EmailOtpForm'
 import { useApp } from '../context/useApp'
+import { toProfilePayload } from '../utils/profile'
 
 export default function Profile() {
-  const { apiBaseUrl, hasConfiguredApi, setUserProfile, userProfile } = useApp()
+  const { apiBaseUrl, hasConfiguredApi, setUserProfile, userProfile, authUser, isAuthConfigured } = useApp()
   const [form, setForm] = useState(userProfile)
   const [status, setStatus] = useState(null)
   const [saving, setSaving] = useState(false)
+  // Profile waiting for the guest to verify their email before it is saved.
+  const [pendingProfile, setPendingProfile] = useState(null)
 
   const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }))
   const updatePoint = (point, field) => (event) => setForm((current) => ({ ...current, [point]: { ...current[point], [field]: event.target.value } }))
+
+  const persistProfile = async (profile) => {
+    setSaving(true); setStatus(null)
+    try {
+      await saveUserProfile(toProfilePayload(profile), { baseUrl: apiBaseUrl })
+      setUserProfile(profile)
+      setPendingProfile(null)
+      setStatus({ type: 'success', text: 'Your commute profile has been saved.' })
+    } catch (error) { setStatus({ type: 'error', text: error.message || 'We could not save your profile. Please try again.' }) } finally { setSaving(false) }
+  }
 
   const saveProfile = async (event) => {
     event.preventDefault()
@@ -18,22 +32,23 @@ export default function Profile() {
     const origin = { ...form.origin, lat: Number(form.origin.lat), lon: Number(form.origin.lon) }
     const destination = { ...form.destination, lat: Number(form.destination.lat), lon: Number(form.destination.lon) }
     if (![origin.lat, origin.lon, destination.lat, destination.lon].every(Number.isFinite)) { setStatus({ type: 'error', text: 'Please enter valid coordinates for your starting point and destination.' }); return }
-    setSaving(true); setStatus(null)
-    const profile = { ...form, origin, destination, route_waypoints: [origin, ...form.route_waypoints.slice(1, -1), destination] }
-    try {
-      await saveUserProfile({ user_id: profile.user_id, commute_mode: profile.commute_mode, emergency_contact: profile.emergency_contact, route_waypoints: profile.route_waypoints }, { baseUrl: apiBaseUrl })
-      setUserProfile(profile)
-      setStatus({ type: 'success', text: 'Your commute profile has been saved.' })
-    } catch (error) { setStatus({ type: 'error', text: error.message || 'We could not save your profile. Please try again.' }) } finally { setSaving(false) }
+    const profile = { ...form, name: (form.name || '').trim(), origin, destination, route_waypoints: [origin, ...form.route_waypoints.slice(1, -1), destination] }
+    if (!authUser) {
+      // Saving is what creates the account: verify the email first.
+      if (!isAuthConfigured) { setStatus({ type: 'error', text: 'Sign-in is not configured. Set VITE_COGNITO_REGION and VITE_COGNITO_CLIENT_ID and reload.' }); return }
+      setStatus(null); setPendingProfile(profile); return
+    }
+    await persistProfile(profile)
   }
 
   return <div className="mx-auto max-w-5xl space-y-6">
-    <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5 sm:p-6"><div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-400"><UserCheck className="h-5 w-5" /></div><div><h2 className="text-lg font-semibold text-slate-100">Your Commute Profile</h2><p className="mt-1 text-sm text-slate-400">Save your usual journey and an emergency contact so safety guidance is tailored to you.</p></div></div></section>
+    <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5 sm:p-6"><div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-400"><UserCheck className="h-5 w-5" /></div><div><h2 className="text-lg font-semibold text-slate-100">Your Commute Profile</h2><p className="mt-1 text-sm text-slate-400">Save your usual journey and an emergency contact so safety guidance is tailored to you. Saving links your profile to your email, so you can sign in on any device and use trip monitoring, SOS and morning alerts.</p></div></div></section>
     <form onSubmit={saveProfile} className="space-y-6">
-      <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5"><div className="flex items-center gap-2"><UserCheck className="h-4 w-4 text-sky-400" /><h3 className="text-sm font-semibold text-slate-100">About you</h3></div><div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-xs font-medium text-slate-300">Your name<input value={form.name} onChange={update('name')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs font-medium text-slate-300">Profile ID<input value={form.user_id} onChange={update('user_id')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 font-mono text-sm text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs font-medium text-slate-300">How do you usually travel?<select value={form.commute_mode} onChange={update('commute_mode')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400"><option value="two_wheeler">Two-Wheeler</option><option value="four_wheeler">Four-Wheeler</option><option value="heavy_vehicle">Heavy / Transit Vehicle</option></select></label><label className="text-xs font-medium text-slate-300">Emergency contact number<div className="relative mt-1.5"><Phone className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" /><input type="tel" value={form.emergency_contact} onChange={update('emergency_contact')} placeholder="+91 98765 43210" className="block w-full rounded-md border border-slate-700 bg-[#0D1320] py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none focus:border-sky-400" /></div></label></div></section>
+      <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5"><div className="flex items-center gap-2"><UserCheck className="h-4 w-4 text-sky-400" /><h3 className="text-sm font-semibold text-slate-100">About you</h3></div><div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-xs font-medium text-slate-300">Your name<input value={form.name} onChange={update('name')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs font-medium text-slate-300">Mobile number<div className="relative mt-1.5"><Smartphone className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" /><input type="tel" value={form.mobile || ''} onChange={update('mobile')} placeholder="+91 98765 43210" className="block w-full rounded-md border border-slate-700 bg-[#0D1320] py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none focus:border-sky-400" /></div></label><label className="text-xs font-medium text-slate-300">How do you usually travel?<select value={form.commute_mode} onChange={update('commute_mode')} className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400"><option value="two_wheeler">Two-Wheeler</option><option value="four_wheeler">Four-Wheeler</option><option value="heavy_vehicle">Heavy / Transit Vehicle</option></select></label><label className="text-xs font-medium text-slate-300">Emergency contact number<div className="relative mt-1.5"><Phone className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" /><input type="tel" value={form.emergency_contact || ''} onChange={update('emergency_contact')} placeholder="+91 98765 43210" className="block w-full rounded-md border border-slate-700 bg-[#0D1320] py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none focus:border-sky-400" /></div></label></div><div className="mt-4 flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0D1320] px-3.5 py-2.5 text-xs text-slate-400"><Mail className="h-4 w-4 shrink-0 text-sky-400" />{authUser ? <span>Signed in as <span className="text-slate-200">{authUser.email}</span></span> : <span>Not saved yet — your details stay in this browser until you save your profile.</span>}</div></section>
       <section className="rounded-xl border border-slate-800/90 bg-[#111827] p-5"><div className="flex items-center gap-2"><Route className="h-4 w-4 text-sky-400" /><h3 className="text-sm font-semibold text-slate-100">Usual journey</h3></div><label className="mt-4 block text-xs font-medium text-slate-300">Route name<input value={form.corridor_name} onChange={update('corridor_name')} placeholder="Home to work" className="mt-1.5 block w-full rounded-md border border-slate-700 bg-[#0D1320] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><div className="mt-4 grid gap-4 md:grid-cols-2">{[['origin', 'Starting point'], ['destination', 'Destination']].map(([key, title]) => <div key={key} className="rounded-lg border border-slate-800 bg-[#0D1320] p-4"><div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-sky-400" /><h4 className="text-sm font-medium text-slate-200">{title}</h4></div><label className="mt-3 block text-xs text-slate-400">Place name<input value={form[key].label || ''} onChange={updatePoint(key, 'label')} className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 text-sm text-slate-100 outline-none focus:border-sky-400" /></label><div className="mt-3 grid grid-cols-2 gap-2.5"><label className="text-xs text-slate-400">Latitude<input value={form[key].lat} onChange={updatePoint(key, 'lat')} inputMode="decimal" className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-400" /></label><label className="text-xs text-slate-400">Longitude<input value={form[key].lon} onChange={updatePoint(key, 'lon')} inputMode="decimal" className="mt-1 block w-full rounded-md border border-slate-700 bg-[#111827] px-2.5 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-400" /></label></div></div>)}</div></section>
+      {pendingProfile && !authUser && <section className="rounded-xl border border-sky-400/30 bg-[#111827] p-5"><div className="max-w-md"><h3 className="text-sm font-semibold text-slate-100">Verify your email to save</h3><p className="mt-1 mb-4 text-xs text-slate-400">We'll link your commute profile to this email. Next time, sign in with a one-time code to restore it on any device.</p><EmailOtpForm autoFocus sendLabel="Email me a verification code" verifyLabel="Verify & save profile" onVerified={() => persistProfile(pendingProfile)} /></div></section>}
       {status && <div role="status" className={`flex items-center gap-2 rounded-lg border px-3.5 py-3 text-sm ${status.type === 'success' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}><CheckCircle2 className="h-4 w-4" />{status.text}</div>}
-      <div className="flex justify-end"><button type="submit" disabled={saving} className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-60">{saving ? 'Saving profile…' : hasConfiguredApi ? 'Save Commute Profile' : 'Set Up Live Data'}</button></div>
+      <div className="flex justify-end"><button type="submit" disabled={saving} className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-60">{saving ? 'Saving profile…' : !hasConfiguredApi ? 'Set Up Live Data' : authUser ? 'Save Commute Profile' : 'Save Profile'}</button></div>
     </form>
   </div>
 }
