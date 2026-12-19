@@ -17,6 +17,7 @@ import { searchPlaces } from '../api/geocoding'
 import EmailOtpForm from '../components/auth/EmailOtpForm'
 import { DrishtiLogo } from '../components/layout/Sidebar'
 import PlaceInput from '../components/welcome/PlaceInput'
+import UseLocationButton from '../components/welcome/UseLocationButton'
 import { useApp } from '../context/useApp'
 
 const FEATURES = [
@@ -190,6 +191,7 @@ export default function Welcome() {
                   icon={CircleDot}
                   accent="text-emerald-400"
                 />
+                <div className="-mt-2"><UseLocationButton onPlace={(place) => setSource({ text: place.label, place })} /></div>
                 <PlaceInput
                   label="Destination"
                   placeholder="Where are you headed?"
@@ -198,6 +200,7 @@ export default function Welcome() {
                   icon={Flag}
                   accent="text-sky-400"
                 />
+                <div className="-mt-2"><UseLocationButton onPlace={(place) => setDestination({ text: place.label, place })} /></div>
 
                 {error && (
                   <div role="alert" className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">

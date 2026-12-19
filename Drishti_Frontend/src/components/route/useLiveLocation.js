@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { locationErrorMessage } from '../../api/location'
 
 const IDLE = { status: 'idle', position: null, error: null }
 const WATCH_OPTIONS = { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
-
-const locationErrorMessage = (error) => {
-  switch (error?.code) {
-    case 1: return 'Location permission was denied. Allow location access in the browser and try again.'
-    case 2: return 'Your location is unavailable right now. Check that location services are turned on.'
-    default: return error?.message || 'Your location could not be read.'
-  }
-}
 
 /**
  * Watches the device's GPS position while a journey is running.
