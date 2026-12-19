@@ -1,8 +1,5 @@
 import { FlaskConical, Radio } from 'lucide-react'
 
-/**
- * Explicitly distinguishes simulated demo telemetry from live AWS backend responses.
- */
 export default function DataSourceBadge({ isDemo = false, label, className = '' }) {
   if (isDemo) {
     return (

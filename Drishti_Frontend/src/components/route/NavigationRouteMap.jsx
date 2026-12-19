@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { AlertTriangle, LoaderCircle, RefreshCw } from 'lucide-react'
@@ -37,7 +38,7 @@ function roadLabelGroups(steps) {
   return groups.filter((g) => g.label && g.points.length > 1)
 }
 
-export default function NavigationRouteMap({ segments, origin, destination }) {
+export default function NavigationRouteMap({ segments, origin, destination, panelHost = null}) {
   const elementRef = useRef(null)
   const mapRef = useRef(null)
   const maneuverMarkersRef = useRef(new Map())
@@ -196,6 +197,6 @@ export default function NavigationRouteMap({ segments, origin, destination }) {
       {status === 'loading' && <div className="pointer-events-none absolute top-3 left-3 z-[500] inline-flex items-center gap-2 rounded-md border border-slate-700 bg-[#0D1320]/90 px-2.5 py-1.5 text-[11px] text-slate-200 shadow"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-sky-400" />Finding road route…</div>}
       {status === 'error' && <div role="status" className="absolute top-3 right-3 left-3 z-[500] flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-[#0D1320]/95 px-3 py-2 text-[11px] text-amber-100 shadow sm:right-auto sm:max-w-md"><AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" /><span className="flex-1">{error?.message || 'Road routing failed.'} Showing the straight-line corridor instead.</span>{error?.code && <button type="button" onClick={retry} className="inline-flex items-center gap-1 rounded border border-slate-600 px-1.5 py-0.5 text-slate-200 hover:border-sky-400"><RefreshCw className="h-3 w-3" />Retry</button>}</div>}
     </div>
-    <NavigationPanel status={status} route={route} stepRisks={stepRisks} hasAnalysis={segments.length > 0} selectedStep={selectedStep} onSelectStep={setSelectedStep} />
+    {panelHost ? createPortal(<NavigationPanel status={status} route={route} stepRisks={stepRisks} hasAnalysis={segments.length > 0} selectedStep={selectedStep} onSelectStep={setSelectedStep} />, panelHost) : <NavigationPanel status={status} route={route} stepRisks={stepRisks} hasAnalysis={segments.length > 0} selectedStep={selectedStep} onSelectStep={setSelectedStep} />}
   </div>
 }

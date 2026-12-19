@@ -26,7 +26,7 @@ export default function NavigationPanel({ status, route, stepRisks, hasAnalysis,
     const message = status === 'loading' ? 'Loading turn-by-turn directions…'
       : status === 'error' ? 'Turn-by-turn directions are unavailable for this route.'
       : 'Enter valid coordinates to see turn-by-turn directions.'
-    return <div className="border-t border-slate-800 px-5 py-3 text-xs text-slate-400">{message}</div>
+    return <div className="px-5 py-4 text-xs text-slate-400">{message}</div>
   }
 
   // Distance from the start to each maneuver = sum of the preceding steps' lengths.
@@ -37,7 +37,7 @@ export default function NavigationPanel({ status, route, stepRisks, hasAnalysis,
   }, [])
   const next = rows.find(({ step }) => step.type !== 'depart') || null
 
-  return <div className="border-t border-slate-800">
+  return <div>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 py-3 text-xs">
       <span className="text-slate-400">Road distance <b className="font-mono font-semibold text-slate-100">{formatRouteDistance(route.distance)}</b></span>
       <span className="text-slate-400">Drive time <b className="font-mono font-semibold text-slate-100">{formatRouteDuration(route.duration)}</b> <span className="text-slate-500">(router estimate, clear conditions)</span></span>
@@ -51,7 +51,7 @@ export default function NavigationPanel({ status, route, stepRisks, hasAnalysis,
       </div>
       <RiskChip theme={stepRisks[next.i]} />
     </button>}
-    <ol className="max-h-64 overflow-y-auto border-t border-slate-800/70" aria-label="Turn-by-turn directions">
+    <ol className="max-h-64 overflow-y-auto xl:max-h-[300px] border-t border-slate-800/70" aria-label="Turn-by-turn directions">
       {rows.map(({ step, i, at }) => {
         const road = stepRoadLabel(step)
         return <li key={i}>
