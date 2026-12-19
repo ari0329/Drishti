@@ -20,7 +20,7 @@ Parameters:
 
 Globals:
   Function:
-    Runtime: python3.12
+    Runtime: python3.11
     Timeout: 30
     MemorySize: 256
     Architectures:
@@ -155,7 +155,7 @@ Resources:
             Path: /analyze-route
             Method: OPTIONS
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
   DepartureWindowFunction:
     Type: AWS::Serverless::Function
@@ -177,7 +177,7 @@ Resources:
             Path: /departure-window
             Method: OPTIONS
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
   TripLifecycleFunction:
     Type: AWS::Serverless::Function
@@ -204,7 +204,7 @@ Resources:
             Path: /trip/lifecycle
             Method: OPTIONS
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
   TripSosFunction:
     Type: AWS::Serverless::Function
@@ -246,7 +246,7 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
   UsersProfileFunction:
     Type: AWS::Serverless::Function
@@ -281,7 +281,7 @@ Resources:
             Path: /users/profile
             Method: OPTIONS
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
   AlertsCronFunction:
     Type: AWS::Serverless::Function
@@ -318,7 +318,7 @@ Resources:
             Path: /alerts/cron
             Method: POST
     Metadata:
-      BuildMethod: python3.12
+      BuildMethod: python3.11
 
 Outputs:
   HttpApiUrl:
