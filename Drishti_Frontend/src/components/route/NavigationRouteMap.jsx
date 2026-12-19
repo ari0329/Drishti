@@ -2,12 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { AlertTriangle, LoaderCircle, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Camera, LoaderCircle, LocateFixed, Maximize, Minimize, Navigation, Pause, Play, RefreshCw, RotateCcw, Square } from 'lucide-react'
 import { describeStep } from '../../api/routing'
 import { formatVisibilityMeters } from '../../utils/formatters'
-import { cumulativeDistances, formatRouteDistance, metersPerPixel, niceMarkerInterval, pointAtDistance } from '../../utils/routeGeometry'
+import { cumulativeDistances, formatRouteDistance, metersPerPixel, niceMarkerInterval, pointAtDistance, snapToRoute } from '../../utils/routeGeometry'
 import { buildRiskRuns, segmentRiskTheme, worstRiskAlong } from '../../utils/routeRisk'
+import CameraDetector from './CameraDetector'
+import LaneGuidanceView from './LaneGuidanceView'
 import NavigationPanel from './NavigationPanel'
+import ResizablePanel from './ResizablePanel'
+import { useLiveLocation } from './useLiveLocation'
 import { useRoadRoute } from './useRoadRoute'
 
 const NEUTRAL_ROUTE = '#38BDF8'
@@ -16,6 +20,13 @@ const CASING = '#0B1220'
 const MANEUVER_MIN_ZOOM = 14
 const ROAD_LABEL_MIN_ZOOM = 12
 const MAX_DISTANCE_MARKERS = 60
+const DRIVE_TICK_MS = 100
+const DRIVE_ZOOM = 16
+const JOURNEY_ZOOM = 17
+const OFF_ROUTE_M = 150
+const ARRIVAL_M = 25
+const PREVIEW_SPEEDS = [{ label: '1×', metersPerSecond: 15 }, { label: '4×', metersPerSecond: 60 }, { label: '10×', metersPerSecond: 150 }]
+const IDLE_DRIVE = { route: null, distance: 0, playing: false }
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const labelIcon = (className, text) => L.divIcon({ className: 'drishti-map-label-anchor', iconSize: [0, 0], iconAnchor: [0, 0], html: `<span class="${className}">${escapeHtml(text)}</span>` })
@@ -38,17 +49,37 @@ function roadLabelGroups(steps) {
   return groups.filter((g) => g.label && g.points.length > 1)
 }
 
-export default function NavigationRouteMap({ segments, origin, destination, panelHost = null}) {
+export default function NavigationRouteMap({ segments, origin, destination, destinationLabel = '', panelHost = null}) {
   const elementRef = useRef(null)
   const mapRef = useRef(null)
   const maneuverMarkersRef = useRef(new Map())
+  const vehicleMarkerRef = useRef(null)
+  const stageRef = useRef(null)
+  const youRef = useRef(null)
+  const needsZoomRef = useRef(true)
   const [selectedStep, setSelectedStep] = useState(null)
-  const { status, route, error, retry } = useRoadRoute(origin, destination)
+  const [drive, setDrive] = useState(IDLE_DRIVE)
+  const [speedIndex, setSpeedIndex] = useState(1)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [fakeFullscreen, setFakeFullscreen] = useState(false)
+  const [follow, setFollow] = useState(true)
+  const [reroute, setReroute] = useState(null)
+  const loc = useLiveLocation()
+  // "Route from my location" replaces only the routing start, and only while the form's start is unchanged.
+  const originKey = `${origin?.lat},${origin?.lon}`
+  const routeStart = reroute?.key === originKey ? reroute.point : origin
+  const { status, route, error, retry } = useRoadRoute(routeStart, destination)
+  // A preview belongs to one route; a new route silently starts from the beginning.
+  const live = route && drive.route === route ? drive : IDLE_DRIVE
+  const previewSpeed = PREVIEW_SPEEDS[speedIndex].metersPerSecond
 
   const geometry = route?.geometry
   const cumulative = useMemo(() => (geometry ? cumulativeDistances(geometry) : []), [geometry])
   const riskModel = useMemo(() => buildRiskRuns(geometry, segments), [geometry, segments])
   const stepRisks = useMemo(() => (route?.steps || []).map((step) => (segments.length ? worstRiskAlong(step.geometry, riskModel.checkpoints) : null)), [route, segments, riskModel])
+
+  // Distance along the route at which each step begins (a step's maneuver happens where the previous step ends).
+  const stepStarts = useMemo(() => (route?.steps || []).reduce((acc, step, i) => { acc.push(i === 0 ? 0 : acc[i - 1] + route.steps[i - 1].distance); return acc }, []), [route])
 
   // One-time map setup (reuses the existing OpenStreetMap tile layer, which already renders street names).
   useEffect(() => {
@@ -61,6 +92,8 @@ export default function NavigationRouteMap({ segments, origin, destination, pane
       maxZoom: 19,
     }).addTo(map)
     mapRef.current = map
+    // Dragging the map by hand pauses "follow my location" until Recenter is pressed.
+    map.on('dragstart', () => setFollow(false))
     const observer = new ResizeObserver(() => map.invalidateSize())
     observer.observe(elementRef.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null }
@@ -191,11 +224,194 @@ export default function NavigationRouteMap({ segments, origin, destination, pane
     if (marker) map.once('moveend', () => marker.openTooltip())
   }, [selectedStep, route])
 
+  // Drive preview: advances a position along the real road geometry so the guidance view counts down like live navigation.
+  useEffect(() => {
+    if (!live.playing || !route) return undefined
+    const timer = setInterval(() => {
+      setDrive((prev) => {
+        if (prev.route !== route) return prev
+        const distance = Math.min(route.distance, prev.distance + previewSpeed * (DRIVE_TICK_MS / 1000))
+        return { ...prev, distance, playing: distance < route.distance }
+      })
+    }, DRIVE_TICK_MS)
+    return () => clearInterval(timer)
+  }, [live.playing, previewSpeed, route])
+
+  // Vehicle marker that follows the preview position.
+  useEffect(() => {
+    const map = mapRef.current
+    const active = Boolean(map && geometry && route && (live.playing || live.distance > 0))
+    if (!active) {
+      vehicleMarkerRef.current?.remove()
+      vehicleMarkerRef.current = null
+      return
+    }
+    const scale = cumulative[cumulative.length - 1] / (route.distance || 1)
+    const point = pointAtDistance(geometry, cumulative, live.distance * scale)
+    if (!point) return
+    if (!vehicleMarkerRef.current) {
+      vehicleMarkerRef.current = L.circleMarker(point, { radius: 8, color: '#F8FAFC', weight: 3, fillColor: '#38BDF8', fillOpacity: 1 }).addTo(map)
+    } else {
+      vehicleMarkerRef.current.setLatLng(point)
+    }
+    map.panTo(point, { animate: false })
+  }, [live.playing, live.distance, geometry, cumulative, route])
+
+  // Live journey: where the GPS fix sits on the road, and how far along / off the route it is.
+  const routeScale = cumulative.length && route?.distance ? cumulative[cumulative.length - 1] / route.distance : 1
+  const snap = useMemo(() => (loc.position && geometry ? snapToRoute(geometry, cumulative, [loc.position.lat, loc.position.lon]) : null), [loc.position, geometry, cumulative])
+  const journeyStarted = loc.status === 'locating' || loc.status === 'active' || Boolean(loc.position)
+  const journeyDistance = snap ? snap.distance / routeScale : 0
+  const offRoute = Boolean(snap && snap.offset > Math.max(OFF_ROUTE_M, loc.position?.accuracy || 0))
+  const arrived = Boolean(journeyStarted && snap && !offRoute && route && route.distance - journeyDistance < ARRIVAL_M)
+
+  // Blue "you are here" dot with its GPS accuracy circle.
+  useEffect(() => {
+    const map = mapRef.current
+    const p = loc.position
+    if (!map || !p) {
+      youRef.current?.group.remove()
+      youRef.current = null
+      return
+    }
+    const here = [p.lat, p.lon]
+    if (!youRef.current) {
+      const halo = L.circle(here, { radius: p.accuracy || 0, color: '#2563EB', weight: 1, fillColor: '#2563EB', fillOpacity: 0.12, interactive: false })
+      const dot = L.circleMarker(here, { radius: 9, color: '#F8FAFC', weight: 3, fillColor: '#2563EB', fillOpacity: 1 }).bindTooltip('You are here')
+      youRef.current = { halo, dot, group: L.layerGroup([halo, dot]).addTo(map) }
+    } else {
+      youRef.current.halo.setLatLng(here)
+      youRef.current.halo.setRadius(p.accuracy || 0)
+      youRef.current.dot.setLatLng(here)
+    }
+    youRef.current.dot.bringToFront()
+  }, [loc.position])
+
+  // Keep the map on the driver while following.
+  useEffect(() => {
+    const map = mapRef.current
+    const p = loc.position
+    if (!map || !p || !follow) return
+    const here = [p.lat, p.lon]
+    if (needsZoomRef.current) {
+      needsZoomRef.current = false
+      map.setView(here, Math.max(map.getZoom(), JOURNEY_ZOOM), { animate: false })
+    } else {
+      map.panTo(here, { animate: true, duration: 0.5 })
+    }
+  }, [loc.position, follow])
+
+  const startJourney = () => {
+    setDrive(IDLE_DRIVE)
+    setFollow(true)
+    needsZoomRef.current = true
+    loc.start()
+  }
+  const stopJourney = () => {
+    loc.stop()
+    if (mapRef.current && route?.geometry?.length) mapRef.current.fitBounds(L.latLngBounds(route.geometry), { padding: [40, 40], maxZoom: 15 })
+  }
+  const recenter = () => {
+    if (!loc.position) return
+    setFollow(true)
+    mapRef.current?.setView([loc.position.lat, loc.position.lon], Math.max(mapRef.current.getZoom(), JOURNEY_ZOOM), { animate: true })
+  }
+  const routeFromHere = () => {
+    if (loc.position) setReroute({ key: originKey, point: { lat: loc.position.lat, lon: loc.position.lon } })
+  }
+
+  // Full screen for the map and its panels. Browsers without the Fullscreen API get a full-window layout instead.
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(document.fullscreenElement === stageRef.current)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  useEffect(() => {
+    if (!fakeFullscreen) return undefined
+    const onKey = (event) => { if (event.key === 'Escape') setFakeFullscreen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fakeFullscreen])
+  const toggleFullscreen = async () => {
+    const stage = stageRef.current
+    if (!stage) return
+    if (document.fullscreenElement) { await document.exitFullscreen(); return }
+    if (fakeFullscreen) { setFakeFullscreen(false); return }
+    if (stage.requestFullscreen) {
+      try { await stage.requestFullscreen(); return } catch { /* fall back to the full-window layout */ }
+    }
+    setFakeFullscreen(true)
+  }
+  const expanded = isFullscreen || fakeFullscreen
+
+  const togglePreview = () => {
+    if (!route) return
+    if (journeyStarted) loc.stop()
+    const startingFresh = !live.playing && (live.distance <= 0 || live.distance >= route.distance)
+    if (startingFresh && mapRef.current && geometry) mapRef.current.setView(geometry[0], Math.max(mapRef.current.getZoom(), DRIVE_ZOOM), { animate: false })
+    setDrive((prev) => {
+      const current = prev.route === route ? prev : { route, distance: 0, playing: false }
+      if (current.playing) return { ...current, playing: false }
+      return { ...current, distance: current.distance >= route.distance ? 0 : current.distance, playing: true }
+    })
+  }
+  const resetPreview = () => {
+    setDrive(IDLE_DRIVE)
+    if (mapRef.current && route?.geometry?.length) mapRef.current.fitBounds(L.latLngBounds(route.geometry), { padding: [40, 40], maxZoom: 15 })
+  }
+
+  // Next maneuver shown in the guidance view: the upcoming one on a live journey or preview, otherwise the selected (or first) one.
+  const steps = route?.steps || []
+  const journeyTracking = journeyStarted && Boolean(snap)
+  const previewActive = live.playing || live.distance > 0
+  const previewing = journeyTracking || previewActive
+  const progress = journeyTracking ? journeyDistance : live.distance
+  const currentIndex = previewing ? Math.max(0, stepStarts.filter((start) => start <= progress).length - 1) : 0
+  const targetIndex = steps.length > 1 ? Math.min(previewing ? currentIndex + 1 : selectedStep ?? 1, steps.length - 1) : 0
+  const fromDistance = previewing ? progress : stepStarts[Math.max(0, targetIndex - 1)] ?? 0
+  const guidance = steps.length > 1 && status === 'ready' ? {
+    step: steps[targetIndex],
+    distanceToManeuver: Math.max(0, (stepStarts[targetIndex] ?? 0) - fromDistance),
+    remaining: Math.max(0, route.distance - fromDistance),
+    riskTheme: stepRisks[previewing ? currentIndex : Math.max(0, targetIndex - 1)] ?? null,
+  } : null
+
   return <div>
-    <div className="relative">
-      <div ref={elementRef} className="h-[320px] w-full bg-[#0D1320] sm:h-[380px] lg:h-[420px]" aria-label="Route corridor map" />
-      {status === 'loading' && <div className="pointer-events-none absolute top-3 left-3 z-[500] inline-flex items-center gap-2 rounded-md border border-slate-700 bg-[#0D1320]/90 px-2.5 py-1.5 text-[11px] text-slate-200 shadow"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-sky-400" />Finding road route…</div>}
-      {status === 'error' && <div role="status" className="absolute top-3 right-3 left-3 z-[500] flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-[#0D1320]/95 px-3 py-2 text-[11px] text-amber-100 shadow sm:right-auto sm:max-w-md"><AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" /><span className="flex-1">{error?.message || 'Road routing failed.'} Showing the straight-line corridor instead.</span>{error?.code && <button type="button" onClick={retry} className="inline-flex items-center gap-1 rounded border border-slate-600 px-1.5 py-0.5 text-slate-200 hover:border-sky-400"><RefreshCw className="h-3 w-3" />Retry</button>}</div>}
+    <div ref={stageRef} className={`flex flex-col bg-[#0D1320] ${fakeFullscreen ? 'fixed inset-0 z-[2000]' : 'relative'}`}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 px-3 py-2">
+        {journeyStarted
+          ? <button type="button" onClick={stopJourney} className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/50 bg-red-950/90 px-3 py-1.5 text-xs font-semibold text-red-100 hover:border-red-400"><Square className="h-3.5 w-3.5" />Stop journey</button>
+          : <button type="button" onClick={startJourney} disabled={status !== 'ready'} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"><Navigation className="h-3.5 w-3.5" />Start journey</button>}
+        {journeyStarted && !follow && loc.position && <button type="button" onClick={recenter} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/60 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:border-sky-300"><LocateFixed className="h-3.5 w-3.5" />Recenter</button>}
+        <span className="min-w-0 flex-1 truncate text-[11px] text-slate-400">{journeyStarted ? 'Following your live location. It stays in this browser.' : 'Start journey follows your live location along this route.'}</span>
+        <button type="button" onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-100 hover:border-sky-400">{expanded ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}{expanded ? 'Exit full screen' : 'Full screen'}</button>
+      </div>
+      <div className={`relative ${expanded ? 'min-h-0 flex-1' : 'h-[320px] sm:h-[380px] lg:h-[420px]'}`}>
+      <div ref={elementRef} className="h-full w-full bg-[#0D1320]" aria-label="Route corridor map" />
+      <div className="pointer-events-none absolute top-3 right-14 left-3 z-[500] flex flex-wrap items-start gap-2">
+        {guidance && <ResizablePanel title="Lane guidance" icon={Navigation} defaultWidth={250} minWidth={200} maxWidth={560}>
+          <LaneGuidanceView {...guidance} destinationLabel={destinationLabel}>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={togglePreview} aria-label={live.playing ? 'Pause drive preview' : 'Start drive preview'} className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 hover:border-sky-300">{live.playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}{live.playing ? 'Pause' : 'Preview'}</button>
+            <button type="button" onClick={() => setSpeedIndex((i) => (i + 1) % PREVIEW_SPEEDS.length)} aria-label="Change preview speed" className="rounded border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] text-slate-200 hover:border-sky-400">{PREVIEW_SPEEDS[speedIndex].label}</button>
+            {previewActive && <button type="button" onClick={resetPreview} aria-label="Reset drive preview" className="rounded border border-slate-600 p-1 text-slate-200 hover:border-sky-400"><RotateCcw className="h-3 w-3" /></button>}
+          </div>
+          </LaneGuidanceView>
+        </ResizablePanel>}
+        <ResizablePanel title="Road camera" icon={Camera} defaultWidth={220} minWidth={180} maxWidth={640}>
+          <CameraDetector />
+        </ResizablePanel>
+      </div>
+      <div className="pointer-events-none absolute right-14 bottom-9 left-3 z-[500] flex flex-col items-start gap-2">
+        {status === 'loading' && <div className="inline-flex items-center gap-2 rounded-md border border-slate-700 bg-[#0D1320]/90 px-2.5 py-1.5 text-[11px] text-slate-200 shadow"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-sky-400" />Finding road route…</div>}
+        {status === 'error' && <div role="status" className="pointer-events-auto flex max-w-md flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-[#0D1320]/95 px-3 py-2 text-[11px] text-amber-100 shadow"><AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" /><span className="flex-1">{error?.message || 'Road routing failed.'} Showing the straight-line corridor instead.</span>{error?.code && <button type="button" onClick={retry} className="inline-flex items-center gap-1 rounded border border-slate-600 px-1.5 py-0.5 text-slate-200 hover:border-sky-400"><RefreshCw className="h-3 w-3" />Retry</button>}</div>}
+        {loc.status === 'locating' && <div role="status" className="inline-flex items-center gap-2 rounded-md border border-slate-700 bg-[#0D1320]/90 px-2.5 py-1.5 text-[11px] text-slate-200 shadow"><LoaderCircle className="h-3.5 w-3.5 animate-spin text-sky-400" />Finding your location…</div>}
+        {loc.position && !arrived && <div role="status" className="inline-flex items-center gap-2 rounded-md border border-sky-500/40 bg-[#0D1320]/90 px-2.5 py-1.5 text-[11px] text-slate-100 shadow"><span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />Live location · ±{Math.round(loc.position.accuracy)} m{Number.isFinite(loc.position.speed) && loc.position.speed !== null ? ` · ${Math.round(loc.position.speed * 3.6)} km/h` : ''}{snap && !offRoute ? ` · ${formatRouteDistance(Math.max(0, route.distance - journeyDistance))} to go` : ''}</div>}
+        {arrived && <div role="status" className="inline-flex items-center gap-2 rounded-md border border-emerald-500/50 bg-emerald-950/90 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-100 shadow">You have arrived at your destination.</div>}
+        {offRoute && <div role="status" className="pointer-events-auto flex max-w-md flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-[#0D1320]/95 px-3 py-2 text-[11px] text-amber-100 shadow"><AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" /><span className="flex-1">You are {formatRouteDistance(snap.offset)} from this route.</span><button type="button" onClick={routeFromHere} className="rounded border border-amber-400/50 px-1.5 py-0.5 font-semibold text-amber-100 hover:border-amber-300">Route from my location</button></div>}
+        {loc.status === 'error' && loc.error && <div role="alert" className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md border border-red-500/40 bg-[#0D1320]/95 px-3 py-2 text-[11px] text-red-200 shadow"><AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" /><span>{loc.error.message}</span></div>}
+      </div>
+      </div>
     </div>
     {panelHost ? createPortal(<NavigationPanel status={status} route={route} stepRisks={stepRisks} hasAnalysis={segments.length > 0} selectedStep={selectedStep} onSelectStep={setSelectedStep} />, panelHost) : <NavigationPanel status={status} route={route} stepRisks={stepRisks} hasAnalysis={segments.length > 0} selectedStep={selectedStep} onSelectStep={setSelectedStep} />}
   </div>

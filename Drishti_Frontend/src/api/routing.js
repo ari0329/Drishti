@@ -20,6 +20,8 @@ function normaliseStep(step, index) {
     index,
     name: (step.name || '').trim(),
     ref: (step.ref || '').trim(),
+    // Signposted destinations, present only where OpenStreetMap carries them.
+    destinations: (step.destinations || '').trim(),
     distance: Number(step.distance) || 0,
     duration: Number(step.duration) || 0,
     type: maneuver.type || 'continue',
