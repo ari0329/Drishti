@@ -23,7 +23,12 @@ export function segmentRiskTheme(segment) {
  * Consecutive runs share their boundary vertex so the line stays continuous.
  */
 export function buildRiskRuns(geometry, segments) {
-  const checkpoints = (segments || []).filter(hasCoords).map((s) => ({ segment: s, point: [Number(s.lat), Number(s.lon)], theme: segmentRiskTheme(s) }))
+  const checkpoints = (segments || []).filter(hasCoords).map((s) => ({
+    segment: s,
+    point: [Number(s.lat), Number(s.lon)],
+    theme: segmentRiskTheme(s),
+  }))
+
   if (!geometry?.length) return { runs: [], vertexCheckpoint: [], checkpointOffsets: [] }
 
   const vertexCheckpoint = geometry.map((vertex) => nearestCheckpoint(vertex, checkpoints))
@@ -42,7 +47,11 @@ export function buildRiskRuns(geometry, segments) {
   })
 
   // How far each checkpoint sits from the road, so tooltips can be honest about it.
-  const checkpointOffsets = checkpoints.map((cp) => ({ ...cp, offset: nearestVertex(geometry, cp.point).distance }))
+  const checkpointOffsets = checkpoints.map((cp) => ({
+    ...cp,
+    offset: nearestVertex(geometry, cp.point).distance,
+  }))
+
   return { runs: runs.filter((r) => r.points.length > 1), checkpoints, checkpointOffsets }
 }
 
@@ -52,7 +61,10 @@ export function nearestCheckpoint(vertex, checkpoints) {
   let bestDistance = Infinity
   for (const cp of checkpoints) {
     const d = haversineMeters(vertex, cp.point)
-    if (d < bestDistance) { bestDistance = d; best = cp }
+    if (d < bestDistance) {
+      bestDistance = d
+      best = cp
+    }
   }
   return best && bestDistance <= MAX_CHECKPOINT_REACH_M && best.theme ? best : null
 }

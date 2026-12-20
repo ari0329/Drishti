@@ -38,23 +38,42 @@ const FEATURES = [
   },
 ]
 
-const fromProfilePoint = (point) => (point ? { text: point.label || '', place: point.label ? point : null } : { text: '', place: null })
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const fromProfilePoint = (point) =>
+  point
+    ? { text: point.label || '', place: point.label ? point : null }
+    : { text: '', place: null }
 
 async function resolvePlace(field, label) {
   if (field.place) return field.place
+
   const text = field.text.trim()
   if (!text) throw new Error(`Please enter your ${label}.`)
+
   const [best] = await searchPlaces(text, { limit: 1 })
-  if (!best) throw new Error(`We couldn't locate “${text}”. Try a nearby landmark or choose a suggestion.`)
+  if (!best) {
+    throw new Error(`We couldn't locate “${text}”. Try a nearby landmark or choose a suggestion.`)
+  }
+
   return best
 }
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
 
 export default function Welcome() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { userProfile, startJourney, authUser, isAuthConfigured, loadSavedProfile } = useApp()
 
-  const [mode, setMode] = useState(() => (searchParams.get('mode') === 'signin' && isAuthConfigured && !authUser ? 'signin' : 'plan'))
+  const [mode, setMode] = useState(() =>
+    searchParams.get('mode') === 'signin' && isAuthConfigured && !authUser ? 'signin' : 'plan',
+  )
   const [name, setName] = useState(userProfile?.name || '')
   const [source, setSource] = useState(() => fromProfilePoint(userProfile?.origin))
   const [destination, setDestination] = useState(() => fromProfilePoint(userProfile?.destination))
@@ -65,10 +84,20 @@ export default function Welcome() {
   const analyze = async (event) => {
     event.preventDefault()
     setError(null)
-    if (!name.trim()) { setError('Please tell us your name.'); return }
+
+    if (!name.trim()) {
+      setError('Please tell us your name.')
+      return
+    }
+
     setBusy(true)
+
     try {
-      const [origin, dest] = await Promise.all([resolvePlace(source, 'starting point'), resolvePlace(destination, 'destination')])
+      const [origin, dest] = await Promise.all([
+        resolvePlace(source, 'starting point'),
+        resolvePlace(destination, 'destination'),
+      ])
+
       if (origin.lat === dest.lat && origin.lon === dest.lon) {
         throw new Error('Your starting point and destination look identical. Please choose two different places.')
       }
@@ -84,12 +113,16 @@ export default function Welcome() {
 
   const handleSignedIn = async () => {
     const { found } = await loadSavedProfile()
+
     if (found) {
       navigate('/', { replace: true })
       return
     }
+
     setMode('plan')
-    setNotice('You’re signed in. There’s no saved commute yet — plan your journey below and save it anytime from your Commuter Profile.')
+    setNotice(
+      'You’re signed in. There’s no saved commute yet — plan your journey below and save it anytime from your Commuter Profile.',
+    )
   }
 
   return (
@@ -191,7 +224,10 @@ export default function Welcome() {
                   icon={CircleDot}
                   accent="text-emerald-400"
                 />
-                <div className="-mt-2"><UseLocationButton onPlace={(place) => setSource({ text: place.label, place })} /></div>
+                <div className="-mt-2">
+                  <UseLocationButton onPlace={(place) => setSource({ text: place.label, place })} />
+                </div>
+
                 <PlaceInput
                   label="Destination"
                   placeholder="Where are you headed?"
@@ -200,7 +236,11 @@ export default function Welcome() {
                   icon={Flag}
                   accent="text-sky-400"
                 />
-                <div className="-mt-2"><UseLocationButton onPlace={(place) => setDestination({ text: place.label, place })} /></div>
+                <div className="-mt-2">
+                  <UseLocationButton
+                    onPlace={(place) => setDestination({ text: place.label, place })}
+                  />
+                </div>
 
                 {error && (
                   <div role="alert" className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
@@ -229,7 +269,10 @@ export default function Welcome() {
                     <p className="text-[11px] text-[var(--text-secondary)]">Already saved your commute?</p>
                     <button
                       type="button"
-                      onClick={() => { setMode('signin'); setError(null) }}
+                      onClick={() => {
+                        setMode('signin')
+                        setError(null)
+                      }}
                       className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300"
                     >
                       <LogIn className="h-3.5 w-3.5" />

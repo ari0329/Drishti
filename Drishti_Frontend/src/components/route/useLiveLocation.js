@@ -24,19 +24,54 @@ export function useLiveLocation() {
 
   const start = useCallback(() => {
     clear()
-    if (!window.isSecureContext) { setState({ status: 'error', position: null, error: { message: 'Live location needs a secure page. Open Drishti on localhost or over HTTPS.' } }); return }
-    if (!navigator.geolocation) { setState({ status: 'error', position: null, error: { message: 'This browser does not support location.' } }); return }
+
+    if (!window.isSecureContext) {
+      setState({
+        status: 'error',
+        position: null,
+        error: { message: 'Live location needs a secure page. Open Drishti on localhost or over HTTPS.' },
+      })
+      return
+    }
+
+    if (!navigator.geolocation) {
+      setState({
+        status: 'error',
+        position: null,
+        error: { message: 'This browser does not support location.' },
+      })
+      return
+    }
+
     setState({ status: 'locating', position: null, error: null })
+
     watchRef.current = navigator.geolocation.watchPosition(
-      ({ coords, timestamp }) => setState({
-        status: 'active',
-        position: { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, heading: coords.heading, speed: coords.speed, timestamp },
-        error: null,
-      }),
+      ({ coords, timestamp }) =>
+        setState({
+          status: 'active',
+          position: {
+            lat: coords.latitude,
+            lon: coords.longitude,
+            accuracy: coords.accuracy,
+            heading: coords.heading,
+            speed: coords.speed,
+            timestamp,
+          },
+          error: null,
+        }),
       (error) => {
         if (error.code === 1) clear()
+
         // A timeout between fixes is normal; keep the last known position.
-        setState((prev) => (error.code === 3 && prev.position ? prev : { status: 'error', position: error.code === 1 ? null : prev.position, error: { message: locationErrorMessage(error) } }))
+        setState((prev) =>
+          error.code === 3 && prev.position
+            ? prev
+            : {
+                status: 'error',
+                position: error.code === 1 ? null : prev.position,
+                error: { message: locationErrorMessage(error) },
+              },
+        )
       },
       WATCH_OPTIONS,
     )

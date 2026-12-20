@@ -72,15 +72,18 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate()
   const { authUser, isAuthConfigured, signOutUser } = useApp()
+
   const goTo = (path) => {
     onCloseMobile?.()
     navigate(path)
   }
+
   const handleSignOut = async () => {
     onCloseMobile?.()
     await signOutUser()
     navigate('/welcome', { replace: true })
   }
+
   const statusLabel =
     connectionStatus === 'connected'
       ? 'AWS API Connected'
@@ -154,31 +157,52 @@ export default function Sidebar({
 
       <div className="border-t border-[var(--border-default)] p-3">
         {!isMobile && collapsed ? (
-          <div
-            className="flex justify-center py-1"
-            title={statusLabel}
-          >
+          <div className="flex justify-center py-1" title={statusLabel}>
             <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`} />
           </div>
         ) : (
           <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] p-3">
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-400/15 text-sky-300">{(userProfile?.name || 'U').slice(0, 1).toUpperCase()}</span>
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-400/15 text-sky-300">
+                {(userProfile?.name || 'U').slice(0, 1).toUpperCase()}
+              </span>
               <span className="truncate">{userProfile?.name || 'Commuter'}</span>
             </div>
-            <p className="mt-2 truncate text-xs text-[var(--text-secondary)]">{authUser?.email || 'Guest · not signed in'}</p>
-            <p className="mt-1 truncate text-[11px] text-[var(--text-secondary)] opacity-80">{userProfile?.corridor_name || userProfile?.origin?.label || 'Location not set'}</p>
+
+            <p className="mt-2 truncate text-xs text-[var(--text-secondary)]">
+              {authUser?.email || 'Guest · not signed in'}
+            </p>
+            <p className="mt-1 truncate text-[11px] text-[var(--text-secondary)] opacity-80">
+              {userProfile?.corridor_name || userProfile?.origin?.label || 'Location not set'}
+            </p>
+
             <div className="mt-3 flex items-center gap-1.5 border-t border-[var(--border-default)] pt-2.5">
-              <button type="button" onClick={() => goTo('/welcome')} className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-sky-400">
-                <MapPinned className="h-3.5 w-3.5" />Change route
+              <button
+                type="button"
+                onClick={() => goTo('/welcome')}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-sky-400"
+              >
+                <MapPinned className="h-3.5 w-3.5" />
+                Change route
               </button>
+
               {authUser ? (
-                <button type="button" onClick={handleSignOut} className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-red-400">
-                  <LogOut className="h-3.5 w-3.5" />Sign out
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-red-400"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign out
                 </button>
               ) : isAuthConfigured ? (
-                <button type="button" onClick={() => goTo('/welcome?mode=signin')} className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-sky-400">
-                  <LogIn className="h-3.5 w-3.5" />Sign in
+                <button
+                  type="button"
+                  onClick={() => goTo('/welcome?mode=signin')}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--hover-surface)] hover:text-sky-400"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Sign in
                 </button>
               ) : null}
             </div>

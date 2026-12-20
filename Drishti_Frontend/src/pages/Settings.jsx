@@ -460,12 +460,7 @@ export default function Settings() {
         </div>
       </SectionCard>
 
-      <div className="flex items-center justify-center gap-2 pb-2 text-center">
-        <Contrast className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-        <p className="text-[11px] text-[var(--text-secondary)]">
-          Preferences are stored only in this browser on this device.
-        </p>
-      </div>
+     
     </div>
   )
 }

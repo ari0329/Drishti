@@ -24,7 +24,10 @@ export default function EmailOtpForm({
 
   const sendCode = async (event) => {
     event?.preventDefault()
-    setBusy(true); setError(null); setInfo(null)
+    setBusy(true)
+    setError(null)
+    setInfo(null)
+
     try {
       const next = await requestEmailCode(email)
       setPending(next)
@@ -39,15 +42,19 @@ export default function EmailOtpForm({
 
   const verify = async (event) => {
     event.preventDefault()
-    setBusy(true); setError(null)
+    setBusy(true)
+    setError(null)
+
     try {
       const result = await verifyEmailCode(pending, code)
+
       if (!result.done) {
         setPending(result)
         setCode('')
         setInfo(`One more step: we've sent a fresh code to ${result.email}.`)
         return
       }
+
       await onVerified?.()
     } catch (err) {
       setError(err.message)
@@ -57,7 +64,10 @@ export default function EmailOtpForm({
   }
 
   const errorBox = error && (
-    <div role="alert" className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
+    <div
+      role="alert"
+      className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300"
+    >
       <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
       <span>{error}</span>
     </div>
@@ -101,7 +111,10 @@ export default function EmailOtpForm({
   return (
     <form onSubmit={verify} className="space-y-3.5" noValidate>
       {info && (
-        <div role="status" className="flex gap-2 rounded-lg border border-sky-400/25 bg-sky-400/10 p-2.5 text-xs text-sky-300">
+        <div
+          role="status"
+          className="flex gap-2 rounded-lg border border-sky-400/25 bg-sky-400/10 p-2.5 text-xs text-sky-300"
+        >
           <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0" />
           <span>{info}</span>
         </div>
@@ -129,10 +142,23 @@ export default function EmailOtpForm({
         {busy ? 'Verifying…' : verifyLabel}
       </button>
       <div className="flex items-center justify-between text-[11px]">
-        <button type="button" onClick={() => { setPending(null); setError(null); setInfo(null) }} className="text-[var(--text-secondary)] hover:text-sky-400">
+        <button
+          type="button"
+          onClick={() => {
+            setPending(null)
+            setError(null)
+            setInfo(null)
+          }}
+          className="text-[var(--text-secondary)] hover:text-sky-400"
+        >
           Use a different email
         </button>
-        <button type="button" onClick={sendCode} disabled={busy} className="font-medium text-sky-400 hover:text-sky-300 disabled:opacity-60">
+        <button
+          type="button"
+          onClick={sendCode}
+          disabled={busy}
+          className="font-medium text-sky-400 hover:text-sky-300 disabled:opacity-60"
+        >
           Resend code
         </button>
       </div>

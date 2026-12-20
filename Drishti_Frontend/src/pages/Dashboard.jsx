@@ -35,7 +35,15 @@ function LiveDataPending({ connecting, title }) {
 }
 
 function greetingForIst(date = new Date()) {
-  const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }).format(date)) % 24
+  const hour =
+    Number(
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: 'numeric',
+        hour12: false,
+      }).format(date),
+    ) % 24
+
   if (hour >= 5 && hour < 12) return 'Good Morning'
   if (hour >= 12 && hour < 17) return 'Good Afternoon'
   return 'Good Evening'

@@ -8,7 +8,15 @@ const SEARCH_DELAY_MS = 450
  * Location field with live suggestions. `value` is { text, place } where `place`
  * is { label, lat, lon } once a suggestion has been chosen (or resolved on submit).
  */
-export default function PlaceInput({ label, placeholder, value, onChange, icon: Icon = MapPin, accent = 'text-sky-400' }) {
+export default function PlaceInput({
+  label,
+  placeholder,
+  value,
+  onChange,
+  icon: Icon = MapPin,
+  accent = 'text-sky-400',
+}) {
+  // ---- State & refs ----------------------------------------------------
   const listId = useId()
   const [suggestions, setSuggestions] = useState([])
   const [open, setOpen] = useState(false)
@@ -18,17 +26,23 @@ export default function PlaceInput({ label, placeholder, value, onChange, icon: 
   const timer = useRef(null)
   const controller = useRef(null)
 
-  useEffect(() => () => {
-    clearTimeout(timer.current)
-    controller.current?.abort()
-  }, [])
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      controller.current?.abort()
+    },
+    [],
+  )
 
+  // ---- Search ----------------------------------------------------------
   const runSearch = (text) => {
     controller.current?.abort()
     const abort = new AbortController()
     controller.current = abort
+
     setLoading(true)
     setSearchError(null)
+
     searchPlaces(text, { signal: abort.signal })
       .then((places) => {
         setSuggestions(places)
@@ -49,14 +63,17 @@ export default function PlaceInput({ label, placeholder, value, onChange, icon: 
   const handleType = (event) => {
     const text = event.target.value
     onChange({ text, place: null })
+
     clearTimeout(timer.current)
     controller.current?.abort()
     setLoading(false)
+
     if (text.trim().length < 3) {
       setSuggestions([])
       setOpen(false)
       return
     }
+
     timer.current = setTimeout(() => runSearch(text), SEARCH_DELAY_MS)
   }
 
@@ -66,6 +83,7 @@ export default function PlaceInput({ label, placeholder, value, onChange, icon: 
     setSuggestions([])
   }
 
+  // ---- Keyboard & selection --------------------------------------------
   const handleKeyDown = (event) => {
     if (!open || !suggestions.length) return
     if (event.key === 'ArrowDown') {
@@ -84,12 +102,15 @@ export default function PlaceInput({ label, placeholder, value, onChange, icon: 
 
   const place = value.place
 
+  // ---- Render ----------------------------------------------------------
   return (
     <div className="relative">
       <label className="block text-xs font-medium text-[var(--text-secondary)]">
         {label}
         <div className="relative mt-1.5">
-          <Icon className={`pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 ${accent}`} />
+          <Icon
+            className={`pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 ${accent}`}
+          />
           <input
             role="combobox"
             aria-expanded={open}
@@ -104,7 +125,9 @@ export default function PlaceInput({ label, placeholder, value, onChange, icon: 
             placeholder={placeholder}
             className="block w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] py-2.5 pr-9 pl-9 text-sm text-[var(--text-primary)] outline-none transition placeholder:text-slate-500 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
           />
-          {loading && <Loader2 className="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />}
+          {loading && (
+            <Loader2 className="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />
+          )}
         </div>
       </label>
 

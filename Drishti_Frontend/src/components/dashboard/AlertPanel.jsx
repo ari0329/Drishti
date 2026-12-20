@@ -106,9 +106,7 @@ export default function AlertPanel({ alerts }) {
       </div>
 
       <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3.5 text-xs">
-        <span className="text-slate-400">
-          SNS Topic: <code className="text-slate-300">drishti-alerts</code>
-        </span>
+        
         <Link
           to="/alert-operations"
           className="font-medium text-sky-400 transition hover:text-sky-300"

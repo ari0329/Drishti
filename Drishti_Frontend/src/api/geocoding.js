@@ -53,13 +53,22 @@ export async function searchPlaces(query, { signal, limit = 5 } = {}) {
 
 /** Short place name for coordinates, or '' when none can be found. Best effort: never throws. */
 export async function reverseGeocode(lat, lon, { signal } = {}) {
-  const params = new URLSearchParams({ lat: String(lat), lon: String(lon), format: 'jsonv2', zoom: '16', 'accept-language': 'en' })
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    format: 'jsonv2',
+    zoom: '16',
+    'accept-language': 'en',
+  })
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), GEOCODER_TIMEOUT_MS)
   const onAbort = () => timeout.abort()
   signal?.addEventListener('abort', onAbort)
   try {
-    const response = await fetch(`${GEOCODER_URL}/reverse?${params}`, { signal: timeout.signal, headers: { Accept: 'application/json' } })
+    const response = await fetch(`${GEOCODER_URL}/reverse?${params}`, {
+      signal: timeout.signal,
+      headers: { Accept: 'application/json' },
+    })
     if (!response.ok) return ''
     const place = await response.json()
     return shortLabel(place?.display_name)
